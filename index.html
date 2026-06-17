@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<script type="application/json" id="cowork-artifact-meta">
+{
+  "name": "Intel Performance Live",
+  "schemaVersion": 1,
+  "description": "Live Intel-only, all-time Hike Medical dashboard. Hero shows distinct people who have ordered vs total orders (Hike DB). A single onsite filter (Total / During onsite / Outside onsite) drives BOTH the Roster, Orderers & Yield by Department section (yield = distinct ordering people ÷ department roster) and the patient-journey Funnel Health section (PostHog windowFunnel re-queried per mode, restricted to / excluded from the onsite event windows: Rio Rancho Dec 1-5 2025, Chandler/Ocotillo Mar 16-20 2026, Mar 30-Apr 3 2026). Retains the PostHog UTM-attribution table. Marketing visualizations, render-score pipeline, and the standalone onsite section were removed.",
+  "mcpTools": [
+    "mcp__dc7e08c6-6151-4399-be38-1c5b55d447e6__execute-sql",
+    "mcp__cffc650b-b7a1-4c16-8149-fc8c7086b3cb__query"
+  ],
+  "mcpServerNames": ["PostHog", "Hike MCP"]
+}
+</script>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Intel — All-Time Performance (Live) · Hike Medical</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@900&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --navy: #001442; --sole-blue: #024AE3; --bridge-blue: #002AA2; --scrubs: #18EAF3;
+    --pain-point: #FF2951; --norcal: #3DD6E0; --support: #DFDFDF; --white: #FFFFFF;
+    --card-bg: rgba(2, 42, 162, 0.18); --card-border: rgba(24, 234, 243, 0.18);
+    --text-muted: rgba(255,255,255,0.55);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--navy); color: var(--white); font-family: 'DM Sans', sans-serif; font-weight: 400; min-height: 100vh; }
+  .page-header {
+    background: linear-gradient(135deg, #000d2e 0%, #001442 50%, #002aa2 100%);
+    border-bottom: 2px solid var(--scrubs); padding: 36px 48px 28px; position: relative; overflow: hidden;
+  }
+  .page-header::before { content: ''; position: absolute; top: -80px; right: -80px; width: 340px; height: 340px; border-radius: 50%; background: radial-gradient(circle, rgba(61,214,224,0.12) 0%, transparent 70%); }
+  .header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .brand-label { font-weight: 500; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--scrubs); margin-bottom: 6px; }
+  .brand-title { font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 36px; line-height: 1.0; color: var(--white); }
+  .brand-title span { color: var(--scrubs); }
+  .client-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; background: rgba(61,214,224,0.12); border: 1px solid var(--norcal); color: var(--white); font-size: 13px; font-weight: 500; padding: 6px 16px; border-radius: 20px; }
+  .client-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--norcal); }
+  .report-meta { text-align: right; }
+  .report-meta .date { font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 22px; color: var(--white); }
+  .report-meta .range { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+  .report-meta .inprogress { font-size: 11px; color: var(--scrubs); margin-top: 3px; }
+
+  .main { padding: 32px 48px 64px; }
+  .section-label { font-weight: 500; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--scrubs); margin-bottom: 14px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 32px; }
+  .kpi-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 24px 22px; position: relative; overflow: hidden; }
+  .kpi-card::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: var(--scrubs); opacity: 0.5; }
+  .kpi-card.accent::after { background: var(--norcal); opacity: 1; }
+  .kpi-card.blue::after { background: var(--sole-blue); opacity: 1; }
+  .kpi-label { font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 10px; }
+  .kpi-value { font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 44px; line-height: 1; color: var(--white); }
+  .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
+  .kpi-sub span { color: var(--scrubs); font-weight: 500; }
+
+  /* filter bar */
+  .filter-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 16px 20px; margin-bottom: 28px; }
+  .filter-label { font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--scrubs); }
+  .seg { display: inline-flex; background: rgba(0,8,30,0.6); border: 1px solid var(--card-border); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { background: transparent; border: none; color: var(--text-muted); font-family: 'DM Sans', sans-serif; font-size: 13px; font-weight: 500; padding: 8px 18px; border-radius: 8px; cursor: pointer; transition: all 0.15s; }
+  .seg button:hover { color: var(--white); }
+  .seg button.active { background: var(--sole-blue); color: var(--white); }
+  .filter-note { font-size: 12px; color: var(--text-muted); margin-left: auto; }
+
+  .table-wrap { overflow-x: auto; margin-bottom: 16px; border-radius: 12px; border: 1px solid var(--card-border); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead tr { background: rgba(2,42,162,0.6); }
+  thead th { padding: 12px 16px; text-align: left; font-weight: 500; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--scrubs); border-bottom: 1px solid var(--card-border); white-space: nowrap; }
+  thead th.num { text-align: right; }
+  tbody tr { border-bottom: 1px solid rgba(24,234,243,0.07); transition: background 0.15s; }
+  tbody tr:hover { background: rgba(2,74,227,0.10); }
+  tbody tr:last-child { border-bottom: none; }
+  td { padding: 11px 16px; color: var(--white); vertical-align: middle; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .channel-header td { background: rgba(0,8,30,0.7); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: rgba(255,255,255,0.5); padding: 8px 16px; border-top: 1px solid rgba(24,234,243,0.15); }
+  .grandtotal-row td { background: rgba(2,42,162,0.6); font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 13px; color: var(--white); border-top: 2px solid var(--norcal); }
+  .dept-pill { display:inline-block; padding:2px 9px; border-radius:6px; font-size:11px; font-weight:500; }
+  .pill-elig { background: rgba(61,214,224,0.18); color: var(--norcal); }
+  .pill-nonelig { background: rgba(2,74,227,0.22); color: #8fb4ff; }
+  .pill-none { background: rgba(223,223,223,0.10); color: #bbb; }
+  .tag-dm { background: rgba(61,214,224,0.18); color: var(--norcal); padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 500; margin-left: 6px; }
+  .tag-broad { background: rgba(223,223,223,0.10); color: #bbb; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 500; margin-left: 6px; }
+  .golive { color: var(--norcal) !important; font-weight: 500; }
+  .mode-tag { color: var(--norcal); text-transform: none; letter-spacing: 0; font-weight: 600; }
+
+  .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 32px; }
+  .chart-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 24px; }
+  .chart-title { font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 14px; color: var(--white); margin-bottom: 4px; }
+  .chart-sub { font-size: 11px; color: var(--text-muted); margin-bottom: 20px; }
+
+  /* ---- funnel health ---- */
+  .funnel-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .funnel-label { font-size: 13px; font-weight: 700; margin-bottom: 16px; }
+  .funnel-step { margin-bottom: 4px; }
+  .funnel-bar-wrap { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+  .step-label { font-size: 11px; color: var(--text-muted); min-width: 92px; text-align: right; flex-shrink: 0; }
+  .funnel-bar { height: 34px; border-radius: 6px; display: flex; align-items: center; padding: 0 12px; font-size: 13px; font-weight: 700; color: #fff; min-width: 42px; transition: width 0.3s; font-variant-numeric: tabular-nums; }
+  .step-meta { font-size: 10px; color: var(--text-muted); margin-left: 102px; margin-bottom: 6px; }
+  .drop-arrow { margin-left: 102px; font-size: 10px; font-weight: 600; color: var(--pain-point); margin-bottom: 4px; height: 16px; }
+  .drop-arrow::before { content: '\2193 '; }
+  .funnel-empty { display: flex; align-items: center; justify-content: center; height: 160px; color: var(--text-muted); font-size: 13px; font-style: italic; }
+  .leak-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid rgba(24,234,243,0.08); }
+  .leak-row:last-child { border-bottom: none; }
+  .leak-rank { font-size: 22px; font-weight: 800; color: var(--pain-point); min-width: 30px; text-align: center; }
+  .leak-title { font-size: 13px; font-weight: 600; color: var(--white); }
+  .leak-detail { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .leak-bar-bg { height: 30px; background: rgba(2,42,162,0.25); border-radius: 6px; overflow: hidden; margin-top: 6px; }
+  .leak-bar-fill { height: 100%; border-radius: 6px; display: flex; align-items: center; padding: 0 10px; font-size: 11px; font-weight: 700; color: #fff; white-space: nowrap; }
+  .insight-box { margin-top: 18px; padding: 14px 18px; background: rgba(24,234,243,0.07); border: 1px solid rgba(24,234,243,0.22); border-radius: 10px; font-size: 13px; line-height: 1.6; color: var(--text-muted); }
+  .insight-box strong { color: var(--scrubs); }
+
+  details.defs { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 20px 24px; }
+  details.defs summary { cursor: pointer; font-weight: 500; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--scrubs); list-style: none; outline: none; }
+  details.defs summary::-webkit-details-marker { display: none; }
+  details.defs summary::before { content: '\25B8\00a0\00a0'; }
+  details.defs[open] summary::before { content: '\25BE\00a0\00a0'; }
+  .defs-body { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px 40px; }
+  .def-group h4 { font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 13px; color: var(--white); margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid rgba(24,234,243,0.12); }
+  .def-group dl { font-size: 12px; line-height: 1.5; color: var(--text-muted); margin: 0; }
+  .def-group dt { color: var(--white); font-weight: 500; margin-top: 12px; }
+  .def-group dt:first-of-type { margin-top: 0; }
+  .def-group dd { margin: 3px 0 0; }
+  .def-group code { background: rgba(2,42,162,0.45); padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+  @media (max-width: 760px) { .defs-body { grid-template-columns: 1fr; } .charts-grid { grid-template-columns: 1fr; } }
+
+  .footnote { background: rgba(0,0,0,0.25); border-left: 3px solid rgba(61,214,224,0.4); padding: 14px 18px; border-radius: 0 8px 8px 0; font-size: 12px; color: var(--text-muted); line-height: 1.6; margin-top: 8px; margin-bottom: 40px; }
+  .footnote strong { color: var(--white); }
+  .divider { border: none; border-top: 1px solid rgba(24,234,243,0.10); margin: 40px 0; }
+  .page-footer { border-top: 1px solid rgba(24,234,243,0.12); padding: 24px 48px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-muted); flex-wrap: wrap; gap: 8px; }
+  .footer-brand { font-family: 'Geologica', sans-serif; font-weight: 900; font-size: 13px; color: var(--scrubs); }
+
+  #statusBanner { margin: 0 48px; padding: 14px 18px; border-radius: 8px; font-size: 13px; display: none; }
+  #statusBanner.loading { display: block; background: rgba(2,74,227,0.18); border: 1px solid var(--card-border); color: var(--scrubs); }
+  #statusBanner.error { display: block; background: rgba(255,41,81,0.12); border: 1px solid var(--pain-point); color: #ffd2da; }
+  body.is-loading .main { opacity: 0.4; pointer-events: none; transition: opacity 0.2s; }
+  .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 2px solid rgba(24,234,243,0.3); border-top-color: var(--scrubs); border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: -1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body class="is-loading">
+
+<div class="page-header">
+  <div class="header-top">
+    <div class="brand-block">
+      <div class="brand-label">Performance Analytics · Live</div>
+      <div class="brand-title">Intel <span>· Hike Medical</span></div>
+      <div style="font-size:13px;color:rgba(255,255,255,0.55);margin-top:6px;font-weight:500;">All-Time Performance Report</div>
+      <div class="client-chip"><span class="dot"></span> Intel — single client, all time</div>
+    </div>
+    <div class="report-meta">
+      <div class="date" id="todayDate">—</div>
+      <div class="range" id="rangeLabel">All time → today</div>
+      <div class="inprogress">⚡ Today's count is still in progress — final numbers will be higher</div>
+    </div>
+  </div>
+</div>
+
+<div id="statusBanner"></div>
+
+<div class="main">
+
+  <!-- HERO: people who have ordered vs orders -->
+  <div class="section-label" style="margin-top:8px;">Intel — All-Time Totals</div>
+  <div class="kpi-grid">
+    <div class="kpi-card accent" style="grid-column: span 2;">
+      <div class="kpi-label">People &amp; Orders (Hike DB · all time)</div>
+      <div style="display:flex; gap:24px; align-items:flex-start;">
+        <div style="flex:1;">
+          <div class="kpi-value" id="kpiPeople" style="font-size:40px;">—</div>
+          <div class="kpi-sub">people who have ordered</div>
+        </div>
+        <div style="flex:1; border-left:1px solid var(--card-border); padding-left:24px;">
+          <div class="kpi-value" id="kpiOrders" style="font-size:40px; color:var(--norcal);">—</div>
+          <div class="kpi-sub" id="kpiOrdersSub">total orders placed</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footnote" id="deltaNote">
+    <strong>Why people &lt; orders:</strong> the left number counts <em>distinct patients</em> with at least one order; the right counts <em>every order record</em>. Orders exceed people because some patients order more than once (repeat / replacement orders).
+  </div>
+
+  <!-- GLOBAL ONSITE FILTER -->
+  <div class="filter-bar">
+    <span class="filter-label">Onsite view</span>
+    <div class="seg" id="onsiteSeg">
+      <button data-mode="total" class="active">Total</button>
+      <button data-mode="onsite">During onsite</button>
+      <button data-mode="outside">Outside onsite</button>
+    </div>
+    <span class="filter-note">Filters the department yield table &amp; funnel health below</span>
+  </div>
+
+  <!-- ROSTER, ORDERERS & YIELD BY DEPARTMENT -->
+  <div class="section-label">Roster, Orderers &amp; Yield by Department <span class="mode-tag" id="deptModeLabel">· all orders</span></div>
+  <div id="deptStatus" style="font-size:12px;color:var(--text-muted);margin-bottom:14px;display:none;"></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Department</th>
+        <th class="num">Roster (unique people)</th>
+        <th class="num">Ordered (unique people)</th>
+        <th class="num">Orders (volume)</th>
+        <th class="num">Yield = people ÷ roster</th>
+      </tr></thead>
+      <tbody id="deptYieldBody">
+        <tr><td colspan="5" style="color:var(--text-muted);padding:18px 16px;">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="footnote">
+    <strong>Roster</strong> = every Intel patient assigned to that department (whether or not they have ordered), from <code>_DepartmentToPatient</code> — this is fixed and does not change with the filter.
+    <strong>Ordered (unique people)</strong> = distinct patients with ≥1 order matching the selected onsite view. <strong>Yield = unique ordering people ÷ roster.</strong>
+    Orderers <em>not</em> on a roster are folded in by what they paid: anyone who ever got the subsidized price (~$0–100 voucher) counts as <em>Grade 53–59</em>; those who only ever paid the full $140 count as <em>All other</em>; the handful with no invoice stay in "No department." Because these folded-in orderers aren't in the (fixed) roster denominator, they nudge yield up slightly.
+    <strong>Onsite</strong> windows: Dec 9–13, 2024; Rio Rancho (Dec 1–5, 2025); Chandler / Ocotillo (Mar 16–20, 2026); Mar 30–Apr 3, 2026. (A patient can have both onsite and outside orders, so During + Outside people can exceed the Total.)
+  </div>
+
+  <hr class="divider">
+
+  <!-- FUNNEL HEALTH -->
+  <div class="section-label">Funnel Health <span class="mode-tag" id="funnelModeLabel">· all time</span> <span style="color:var(--text-muted);text-transform:none;letter-spacing:0;font-weight:400;">· all Intel, both departments combined · PostHog</span></div>
+  <div style="background:rgba(255,41,81,0.10); border:1px solid rgba(255,41,81,0.38); border-radius:10px; padding:13px 16px; font-size:13px; line-height:1.55; color:#ffd2da; margin-bottom:16px;">
+    <strong style="color:#fff;">⚠ Blended across both departments — cannot be split by department.</strong>
+    These numbers combine <em>Grade 53–59</em> and <em>All other</em> employees into one funnel. Unlike the yield table above, this can't be broken out by department: it's built from anonymous PostHog web/app traffic, and department lives only in the Hike DB, tied to a patient who doesn't exist yet at the top of the funnel. The <strong>onsite filter still applies</strong>; the department filter does not.
+  </div>
+  <div class="footnote" style="margin-bottom:18px;">
+    Tracks the <strong>new-scan acquisition path</strong> — unique persons who completed App → Contact → Scan → Order in sequence. Excludes reorders, out-of-sequence sessions, and journeys spanning more than 90 days. With the onsite filter set to <em>During</em>/<em>Outside</em>, only events inside / outside the onsite windows are counted, so the whole journey must fall in that period.
+  </div>
+  <div id="funnelStatus" style="font-size:12px;color:var(--text-muted);margin-bottom:14px;display:none;"></div>
+  <div id="funnelSub" style="font-size:13px;color:var(--text-muted);margin-bottom:20px;"></div>
+
+  <div class="charts-grid" style="align-items:start;">
+    <div class="chart-card">
+      <div class="chart-title">Two Entry Paths, One Flow</div>
+      <div class="chart-sub">Non-overlapping populations · solid bars = unique persons at each step</div>
+      <div class="funnel-pair" style="margin-top:18px;">
+        <div class="funnel-col" id="funnelA"></div>
+        <div class="funnel-col" id="funnelB"></div>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Where We Lose Them</div>
+      <div class="chart-sub" id="leakSub"></div>
+      <div class="kpi-grid" style="grid-template-columns:1fr 1fr;gap:12px;margin:18px 0 8px;">
+        <div class="kpi-card">
+          <div class="kpi-label">Lost Before Scan</div>
+          <div class="kpi-value" id="fnLostPct" style="font-size:34px;color:var(--pain-point);">—</div>
+          <div class="kpi-sub" id="fnLostDetail">—</div>
+        </div>
+        <div class="kpi-card accent">
+          <div class="kpi-label">Scan → Order</div>
+          <div class="kpi-value" id="fnScanToOrder" style="font-size:34px;">—</div>
+          <div class="kpi-sub" id="fnScanDetail">—</div>
+        </div>
+      </div>
+      <div class="leak-section" id="leakSection"></div>
+      <div class="insight-box" id="insightBox" style="display:none;"></div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <details class="defs">
+    <summary>Methodology &amp; Definitions</summary>
+    <div class="defs-body">
+      <div class="def-group">
+        <h4>Scope</h4>
+        <dl>
+          <dt>Intel only · all time</dt>
+          <dd>Locked to Intel (Hike company <code>c8b1e58b…</code>; PostHog slug <code>intel</code>). No start-date cutoff. Re-queried live on each open.</dd>
+          <dt>People vs orders</dt>
+          <dd>People = distinct patients with an order; Orders = order records. Orders &gt; people due to repeat orders.</dd>
+        </dl>
+      </div>
+      <div class="def-group">
+        <h4>Onsite filter</h4>
+        <dl>
+          <dt>Windows</dt>
+          <dd>Dec 9–13, 2024; Rio Rancho (Dec 1–5, 2025); Chandler / Ocotillo (Mar 16–20, 2026); Mar 30–Apr 3, 2026.</dd>
+          <dt>During / Outside / Total</dt>
+          <dd>Department: orders/people whose order date is inside / outside / either. Funnel: PostHog events restricted to / excluded from the windows.</dd>
+        </dl>
+      </div>
+      <div class="def-group">
+        <h4>Yield</h4>
+        <dl>
+          <dt>Roster</dt>
+          <dd>All Intel patients linked to a department (<code>_DepartmentToPatient</code>), ordered or not. Fixed across filters.</dd>
+          <dt>Yield rate</dt>
+          <dd>Distinct ordering people (in the selected view) ÷ roster.</dd>
+        </dl>
+      </div>
+      <div class="def-group">
+        <h4>Funnel Health</h4>
+        <dl>
+          <dt>windowFunnel</dt>
+          <dd>PostHog ordered funnel, 90-day per-person window, URL-path scoped to <code>/intel</code>, split into marketing-LP vs direct-to-app paths.</dd>
+        </dl>
+      </div>
+    </div>
+  </details>
+
+</div>
+
+<div class="page-footer">
+  <div class="footer-brand">Hike Medical · Intel</div>
+  <div id="footerMeta">All-time · Live from Hike DB + PostHog · America/Chicago</div>
+  <div id="footerRange">All time → today · current day in progress</div>
+</div>
+
+<script>
+const SQL_TOOL = 'mcp__dc7e08c6-6151-4399-be38-1c5b55d447e6__execute-sql';
+const HIKE_TOOL = 'mcp__cffc650b-b7a1-4c16-8149-fc8c7086b3cb__query';
+
+const INTEL_LABEL = 'Intel';
+const INTEL_SLUG = 'intel';
+const INTEL_CID = 'c8b1e58b-e25d-41e1-9c39-7abd1c749144';
+const ALLTIME_START = '2000-01-01 00:00:00';
+
+const ONSITES = [
+  { label: 'Dec 9–13, 2024', start: '2024-12-09', end: '2024-12-14' },
+  { label: 'Rio Rancho (Dec 1–5, 2025)', start: '2025-12-01', end: '2025-12-06' },
+  { label: 'Chandler / Ocotillo (Mar 16–20, 2026)', start: '2026-03-16', end: '2026-03-21' },
+  { label: 'Mar 30 – Apr 3, 2026', start: '2026-03-30', end: '2026-04-04' }
+];
+// Friendly display labels for the Hike department names.
+const DEPT_DISPLAY = {
+  'Eligible Department': 'Grade 53–59 regular employees — one pair at no cost (Intel $100 + Hike $40 voucher)',
+  'Non-Eligible Department': 'All other regular employees — $140 Intel-only price',
+  'No department': 'No department (no invoice — unclassified)'
+};
+function displayDept(d) { return DEPT_DISPLAY[d] || d; }
+const MODE_TEXT = { total: 'all orders', onsite: 'orders during onsites', outside: 'orders outside onsites' };
+const MODE_TEXT_F = { total: 'all time', onsite: 'during onsites', outside: 'outside onsites' };
+
+const FUNNEL_WINDOW = 7776000;
+
+// onsite predicate for Hike DB (Postgres) and PostHog (HogQL)
+function onsiteBoolPg(col) { return '(' + ONSITES.map(o => `(${col} >= '${o.start}' AND ${col} < '${o.end}')`).join(' OR ') + ')'; }
+const ONSITE_TS_HOG = ONSITES.map(o => `(timestamp >= toDateTime('${o.start} 00:00:00') AND timestamp < toDateTime('${o.end} 00:00:00'))`).join(' OR ');
+
+// ---- state ----
+let onsiteMode = 'total';
+let DEPT = {};      // dept -> combined row (orders/people, onsite split)
+let ROSTER = {};    // dept -> roster size
+let DEPTS = [];
+const funnelCache = {};
+
+// ---- helpers ----
+function setStatus(kind, msg) { const el = document.getElementById('statusBanner'); el.className = kind || ''; el.innerHTML = (kind === 'loading' ? '<span class="spinner"></span>' : '') + (msg || ''); }
+window.__lastRaw = null;
+function rowsFromStructured(obj) {
+  if (obj == null) return null;
+  if (Array.isArray(obj)) { if (obj.length === 0) return []; if (typeof obj[0] === 'object' && !Array.isArray(obj[0])) return obj; return null; }
+  if (typeof obj !== 'object') return null;
+  const cols = obj.columns || obj.column_names || obj.cols;
+  const data = obj.results || obj.rows || obj.data || obj.result;
+  if (Array.isArray(cols) && Array.isArray(data)) { return data.map(row => { if (Array.isArray(row)) { const o = {}; cols.forEach((c, i) => o[String(c)] = row[i]); return o; } return row; }); }
+  if (Array.isArray(data) && data.length && typeof data[0] === 'object') return data;
+  return null;
+}
+function parsePipeTable(text) {
+  const marker = 'Here is the results table'; const idx = text.indexOf(marker);
+  let seg = idx >= 0 ? text.slice(idx) : text; const sr = seg.indexOf('<system_reminder>'); if (sr >= 0) seg = seg.slice(0, sr);
+  const m = seg.match(/```\s*([\s\S]*?)```/); let lines;
+  if (m) lines = m[1].split('\n').map(l => l.trim()).filter(l => l.length);
+  else lines = seg.split('\n').map(l => l.trim()).filter(l => l.length && l.includes('|'));
+  lines = lines.filter(l => !/^[\s|:\-]+$/.test(l));
+  if (lines.length < 1) return [];
+  const headers = lines[0].split('|').map(h => h.trim()); const rows = [];
+  for (let i = 1; i < lines.length; i++) { const cells = lines[i].split('|'); const obj = {}; headers.forEach((h, j) => obj[h] = (cells[j] !== undefined ? cells[j].trim() : '')); rows.push(obj); }
+  return rows;
+}
+function parseSqlResult(r) {
+  window.__lastRaw = r;
+  if (r && r.isError) throw new Error('Tool error: ' + JSON.stringify(r.content || r).slice(0, 400));
+  let sc = r && r.structuredContent; if (typeof sc === 'string') { try { sc = JSON.parse(sc); } catch (e) {} }
+  let rows = rowsFromStructured(sc); if (rows) return rows;
+  let text = '';
+  if (r && r.content && r.content[0] && typeof r.content[0].text === 'string') text = r.content[0].text;
+  else if (typeof r === 'string') text = r;
+  else if (r && typeof r.text === 'string') text = r.text;
+  if (text) { const t = text.trim(); if (t[0] === '{' || t[0] === '[') { try { const j = JSON.parse(t); const jr = rowsFromStructured(j); if (jr) return jr; } catch (e) {} } const pr = parsePipeTable(text); if (pr.length) return pr; }
+  return [];
+}
+function rawShapeHint(r) { try { if (r == null) return 'null'; if (typeof r === 'string') return 'string'; let h = 'keys: ' + Object.keys(r).join(','); if (r.structuredContent != null) h += ' | sc: ' + (Array.isArray(r.structuredContent) ? 'array' : typeof r.structuredContent); return h; } catch (e) { return '?'; } }
+function withTimeout(p, ms, label) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error((label || 'request') + ' timed out after ' + (ms / 1000) + 's')), ms))]); }
+async function runSql(query, label, ms) { return parseSqlResult(await withTimeout(window.cowork.callMcpTool(SQL_TOOL, { query }), ms || 60000, label || 'PostHog query')); }
+async function runHike(sql, label, ms) { return parseSqlResult(await withTimeout(window.cowork.callMcpTool(HIKE_TOOL, { sql }), ms || 60000, label || 'Hike DB query')); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+const NUM = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+
+// ---- queries ----
+function rosterQuery() {
+  return `SELECT d.name AS dept, count(DISTINCT dp."B") AS roster_people
+FROM "Department" d
+LEFT JOIN "_DepartmentToPatient" dp ON dp."A" = d.id
+WHERE d."companyId" = '${INTEL_CID}'
+GROUP BY d.name`;
+}
+// Department per patient: use the roster department if assigned; otherwise classify
+// unrostered patients by payment — ever got the subsidized (~$0-100) price => Grade 53-59
+// (Eligible); only ever paid full ($140+, >=12000 cents) => All other (Non-Eligible);
+// no invoice at all => No department. Price is on the evaluation's Stripe invoice (cents).
+function deptCombinedQuery() {
+  return `WITH io AS (
+  SELECT ord.id AS oid, ord."createdAt" AS ots, w."patientId" AS pid,
+    COALESCE(si1.price, si2.price) AS price
+  FROM "Order" ord
+  JOIN "Workbench" w ON ord."workbenchId" = w.id
+  JOIN "Evaluation" e ON w."evaluationId" = e.id
+  LEFT JOIN "StripeInvoice" si1 ON si1.id = e."stripeInvoiceId"
+  LEFT JOIN "StripeInvoice" si2 ON si2.id = e."stripeCheckoutInvoiceId"
+  WHERE e."companyId" = '${INTEL_CID}'
+),
+roster AS (
+  SELECT dp."B" AS pid, max(d.name) AS dept
+  FROM "_DepartmentToPatient" dp
+  JOIN "Department" d ON d.id = dp."A" AND d."companyId" = '${INTEL_CID}'
+  GROUP BY dp."B"
+),
+pay AS (
+  SELECT pid, bool_or(price IS NOT NULL AND price < 12000) AS got_sub,
+    bool_or(price IS NOT NULL AND price >= 12000) AS paid_full
+  FROM io GROUP BY pid
+),
+eff AS (
+  SELECT p.pid, COALESCE(r.dept,
+    CASE WHEN pay.got_sub THEN 'Eligible Department'
+         WHEN pay.paid_full THEN 'Non-Eligible Department'
+         ELSE 'No department' END) AS dept
+  FROM (SELECT DISTINCT pid FROM io) p
+  LEFT JOIN roster r ON r.pid = p.pid
+  LEFT JOIN pay ON pay.pid = p.pid
+),
+flagged AS (
+  SELECT io.oid, io.pid, eff.dept,
+    CASE WHEN ${onsiteBoolPg('io.ots')} THEN 1 ELSE 0 END AS is_onsite
+  FROM io JOIN eff ON eff.pid = io.pid
+)
+SELECT dept,
+  count(DISTINCT oid) AS orders_total,
+  count(DISTINCT oid) FILTER (WHERE is_onsite=1) AS orders_onsite,
+  count(DISTINCT oid) FILTER (WHERE is_onsite=0) AS orders_outside,
+  count(DISTINCT pid) AS people_total,
+  count(DISTINCT pid) FILTER (WHERE is_onsite=1) AS people_onsite,
+  count(DISTINCT pid) FILTER (WHERE is_onsite=0) AS people_outside
+FROM flagged GROUP BY dept`;
+}
+function funnelQuery(slug, mode) {
+  const s = slug.replace(/'/g, "''");
+  let cond = '';
+  if (mode === 'onsite') cond = ` AND (${ONSITE_TS_HOG})`;
+  else if (mode === 'outside') cond = ` AND NOT (${ONSITE_TS_HOG})`;
+  const lp = `event='$pageview' AND coalesce(properties.$current_url,'') LIKE '%hikemedical.com/${s}%' AND coalesce(properties.$current_url,'') NOT LIKE '%app.hikemedical.com%'`;
+  const app = `event='$pageview' AND coalesce(properties.$current_url,'') LIKE '%app.hikemedical.com/${s}%'`;
+  return `WITH lv AS (
+  SELECT person_id,
+    windowFunnel(${FUNNEL_WINDOW})(toUnixTimestamp(timestamp), ${lp}, ${app}, event='contact_information_submitted', event='scan_started', event='scan_completed', event='order_submitted') AS la,
+    windowFunnel(${FUNNEL_WINDOW})(toUnixTimestamp(timestamp), ${app}, event='contact_information_submitted', event='scan_started', event='scan_completed', event='order_submitted') AS lb
+  FROM events
+  WHERE timestamp >= '${ALLTIME_START}' AND coalesce(properties.$current_url,'') LIKE '%hikemedical.com/${s}%'${cond}
+  GROUP BY person_id
+)
+SELECT countIf(la>=1) AS a1, countIf(la>=2) AS a2, countIf(la>=3) AS a3, countIf(la>=4) AS a4, countIf(la>=5) AS a5, countIf(la>=6) AS a6,
+  countIf(lb>=1) AS b1, countIf(lb>=2) AS b2, countIf(lb>=3) AS b3, countIf(lb>=4) AS b4, countIf(lb>=5) AS b5
+FROM lv`;
+}
+
+// ---- department rendering ----
+function deptPillClass(dept) { if (/non-elig/i.test(dept)) return 'pill-nonelig'; if (/elig/i.test(dept)) return 'pill-elig'; return 'pill-none'; }
+function pickPeople(d, mode) { const r = DEPT[d]; if (!r) return 0; return mode === 'onsite' ? r.people_onsite : mode === 'outside' ? r.people_outside : r.people_total; }
+function pickOrders(d, mode) { const r = DEPT[d]; if (!r) return 0; return mode === 'onsite' ? r.orders_onsite : mode === 'outside' ? r.orders_outside : r.orders_total; }
+
+function renderHero() {
+  let people = 0, orders = 0;
+  DEPTS.forEach(d => { people += DEPT[d].people_total; orders += DEPT[d].orders_total; });
+  document.getElementById('kpiPeople').textContent = people.toLocaleString();
+  document.getElementById('kpiOrders').textContent = orders.toLocaleString();
+  document.getElementById('kpiOrdersSub').textContent = 'total orders placed';
+  document.getElementById('deltaNote').innerHTML =
+    `<strong>Why people &lt; orders:</strong> the left counts <em>distinct patients</em> with ≥1 order (${people.toLocaleString()}); the right counts <em>every order record</em> (${orders.toLocaleString()}). The ${ (orders-people).toLocaleString() }-order gap is repeat ordering (replacement / additional orders).`;
+}
+
+function renderDeptSection() {
+  const mode = onsiteMode;
+  document.getElementById('deptModeLabel').textContent = '· ' + MODE_TEXT[mode];
+  const yieldOf = d => (ROSTER[d] != null && DEPT[d]) ? (pickPeople(d, mode) / ROSTER[d] * 100) : null;
+
+  let totRoster = 0, totRosteredOrderers = 0, totOrderers = 0, totOrders = 0;
+  DEPTS.forEach(d => {
+    if (ROSTER[d] != null) { totRoster += ROSTER[d]; totRosteredOrderers += pickPeople(d, mode); }
+    totOrderers += pickPeople(d, mode); totOrders += pickOrders(d, mode);
+  });
+  const overallYield = totRoster ? (totRosteredOrderers / totRoster * 100) : 0;
+
+  const yb = document.getElementById('deptYieldBody');
+  yb.innerHTML = '';
+  DEPTS.forEach(d => {
+    const r = ROSTER[d]; const p = pickPeople(d, mode); const o = pickOrders(d, mode); const y = yieldOf(d);
+    yb.insertAdjacentHTML('beforeend',
+      `<tr><td><span class="dept-pill ${deptPillClass(d)}">${esc(displayDept(d))}</span></td>` +
+      `<td class="num">${r != null ? r.toLocaleString() : '—'}</td>` +
+      `<td class="num">${p.toLocaleString()}</td>` +
+      `<td class="num">${o.toLocaleString()}</td>` +
+      `<td class="num" style="color:${y != null ? 'var(--scrubs)' : 'var(--text-muted)'};font-weight:600">${y != null ? y.toFixed(1) + '%' : 'n/a'}</td></tr>`);
+  });
+  yb.insertAdjacentHTML('beforeend',
+    `<tr class="grandtotal-row"><td>TOTAL (rostered)</td><td class="num">${totRoster.toLocaleString()}</td><td class="num">${totRosteredOrderers.toLocaleString()}</td><td class="num">${totOrders.toLocaleString()}</td><td class="num">${overallYield.toFixed(1)}%</td></tr>`);
+}
+
+// ---- funnel rendering ----
+function fnFmt(n) { return Math.round(n).toLocaleString(); }
+function fnPct(n, d) { return d > 0 ? (n / d * 100).toFixed(0) : '0'; }
+function fnPct1(n, d) { return d > 0 ? (n / d * 100).toFixed(1) : '0.0'; }
+function renderFunnelEl(containerId, steps, stepNames, color, label) {
+  const el = document.getElementById(containerId);
+  if (!steps || steps.length === 0 || !(steps[0] > 0)) { el.innerHTML = `<div class="funnel-label" style="color:${color}">${label}</div><div class="funnel-empty">No data in this view</div>`; return; }
+  const maxCount = steps[0]; let html = `<div class="funnel-label" style="color:${color}">${label}</div>`;
+  steps.forEach((count, i) => {
+    const barW = Math.max(8, count / maxCount * 100);
+    html += `<div class="funnel-step"><div class="funnel-bar-wrap"><div class="step-label">${stepNames[i]}</div><div class="funnel-bar" style="width:${barW}%;background:${color}">${fnFmt(count)}</div></div>`;
+    if (i > 0) html += `<div class="step-meta">${fnPct(count, steps[i - 1])}% continued</div>`;
+    if (i < steps.length - 1) { const dropped = count - steps[i + 1]; html += `<div class="drop-arrow">${fnFmt(dropped)} dropped (${fnPct(dropped, count)}%)</div>`; }
+    html += `</div>`;
+  });
+  el.innerHTML = html;
+}
+function clearFunnel() {
+  ['funnelA', 'funnelB', 'leakSection'].forEach(id => document.getElementById(id).innerHTML = '');
+  document.getElementById('funnelSub').textContent = ''; document.getElementById('leakSub').textContent = '';
+  ['fnLostPct', 'fnScanToOrder'].forEach(id => document.getElementById(id).textContent = '—');
+  document.getElementById('fnLostDetail').textContent = '—'; document.getElementById('fnScanDetail').textContent = '—';
+  document.getElementById('insightBox').style.display = 'none';
+}
+function renderFunnelHealth(row) {
+  const A = [row.a1, row.a2, row.a3, row.a4, row.a5, row.a6].map(NUM);
+  const Braw = [row.b1, row.b2, row.b3, row.b4, row.b5].map(NUM);
+  const B = Braw.map((v, i) => Math.max(0, v - A[i + 1]));
+  const STEP_A = ['Marketing LP', 'Get Started', 'Contact Info', 'Scan Started', 'Scan Done', 'Order'];
+  const STEP_B = ['Get Started', 'Contact Info', 'Scan Started', 'Scan Done', 'Order'];
+  const totalOrders = A[5] + B[4], totalEntry = A[0] + B[0], totalScanStart = A[3] + B[2];
+  const preScanLoss = totalEntry - totalScanStart; const preScanPct = fnPct1(preScanLoss, totalEntry); const scanToOrder = fnPct(totalOrders, totalScanStart);
+  document.getElementById('funnelSub').innerHTML = `Combined: <strong style="color:var(--white)">${fnFmt(totalOrders)} orders</strong> from <strong style="color:var(--white)">${fnFmt(totalEntry)} visitors</strong> (${fnPct1(totalOrders, totalEntry)}% overall conversion). Non-overlapping LP vs. direct populations.`;
+  renderFunnelEl('funnelA', A, STEP_A, '#024AE3', 'Funnel A — Via Marketing LP');
+  renderFunnelEl('funnelB', B, STEP_B, '#3DD6E0', 'Funnel B — Direct to App');
+  document.getElementById('leakSub').textContent = `${fnFmt(preScanLoss)} of ${fnFmt(totalEntry)} visitors never start scanning.`;
+  document.getElementById('fnLostPct').textContent = Math.round(parseFloat(preScanPct)) + '%';
+  document.getElementById('fnLostDetail').textContent = `${fnFmt(preScanLoss)} of ${fnFmt(totalEntry)} unique visitors`;
+  document.getElementById('fnScanToOrder').textContent = scanToOrder + '%';
+  document.getElementById('fnScanDetail').textContent = `${fnFmt(totalOrders)} orders from ${fnFmt(totalScanStart)} scans`;
+  const lpDropN = A[1] > 0 ? fnPct(A[1] - A[2], A[1]) : '0'; const directDropN = B[0] > 0 ? fnPct(B[0] - B[1], B[0]) : '0';
+  const leak1lost = A[0] - A[1];
+  const leak2lost = (A[1] - A[2]) + (B[0] - B[1]); const leak2total = A[1] + B[0];
+  const leak3lost = (A[2] - A[3]) + (B[1] - B[2]); const leak3total = A[2] + B[1];
+  const leaks = [
+    { rank: 1, title: 'LP → Get Started', detail: `${fnPct1(leak1lost, A[0])}% of LP visitors never click through to the app`, lost: leak1lost, pct: fnPct1(leak1lost, A[0]), color: '#FF2951' },
+    { rank: 2, title: 'Get Started → Contact Info', detail: `LP path ${lpDropN}% · Direct path ${directDropN}% — ${fnFmt(Math.max(0, leak2lost))} lost`, lost: leak2lost, pct: fnPct1(leak2lost, leak2total), color: '#F0B232' },
+    { rank: 3, title: 'Contact Info → Scan Started', detail: `${fnPct1(leak3lost, leak3total)}% submit contact info but never start scanning`, lost: leak3lost, pct: fnPct1(leak3lost, leak3total), color: '#A78BFA' }
+  ];
+  const maxLost = Math.max(...leaks.map(l => Math.max(0, l.lost)), 1);
+  document.getElementById('leakSection').innerHTML = leaks.map(l => { const lost = Math.max(0, l.lost); const barPct = lost / maxLost * 100; return `<div class="leak-row"><div class="leak-rank">#${l.rank}</div><div style="flex:1;"><div class="leak-title">${l.title}</div><div class="leak-detail">${l.detail}</div><div class="leak-bar-bg"><div class="leak-bar-fill" style="width:${Math.max(4, barPct)}%;background:${l.color};">${fnFmt(lost)} · ${l.pct}%</div></div></div></div>`; }).join('');
+  const lpD = parseFloat(lpDropN), dirD = parseFloat(directDropN); let t;
+  if (dirD > 0 && lpD < dirD) { const red = Math.round((1 - lpD / dirD) * 100); t = `<strong>Key insight:</strong> the marketing LP warms visitors up — only <strong>${lpDropN}%</strong> drop at Get Started → Contact Info vs <strong>${directDropN}%</strong> for direct visitors, a <strong>${red}%</strong> reduction.`; }
+  else if (dirD > 0) { t = `<strong>Key insight:</strong> LP visitors drop at <strong>${lpDropN}%</strong> and direct visitors at <strong>${directDropN}%</strong> between Get Started and Contact Info.`; }
+  else { t = `<strong>Key insight:</strong> <strong>${lpDropN}%</strong> of LP visitors drop between Get Started and Contact Info. Little or no direct-path volume in this view.`; }
+  const ib = document.getElementById('insightBox'); ib.innerHTML = t; ib.style.display = 'block';
+}
+
+async function loadFunnel(mode) {
+  const fs = document.getElementById('funnelStatus');
+  document.getElementById('funnelModeLabel').textContent = '· ' + MODE_TEXT_F[mode];
+  if (funnelCache[mode]) { renderFunnelHealth(funnelCache[mode]); fs.style.display = 'none'; return; }
+  clearFunnel(); fs.style.display = 'block'; fs.innerHTML = '<span class="spinner"></span>Computing funnel (' + MODE_TEXT_F[mode] + ')…';
+  try {
+    const rows = await runSql(funnelQuery(INTEL_SLUG, mode), 'funnel ' + mode, 90000);
+    if (!rows.length) { fs.textContent = 'No funnel data returned — ' + rawShapeHint(window.__lastRaw); }
+    else { funnelCache[mode] = rows[0]; if (onsiteMode === mode) { renderFunnelHealth(rows[0]); fs.style.display = 'none'; } }
+  } catch (e) { fs.textContent = 'Funnel health unavailable: ' + (e.message || String(e)); }
+}
+
+// ---- filter wiring ----
+function applyMode(mode) {
+  onsiteMode = mode;
+  document.querySelectorAll('#onsiteSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  if (DEPTS.length) renderDeptSection();
+  loadFunnel(mode);
+}
+
+// ---- orchestration ----
+async function load() {
+  document.body.classList.add('is-loading');
+  setStatus('loading', 'Fetching live Intel data…');
+
+  // Hike DB: department combined + roster (drives hero + department section)
+  const ds = document.getElementById('deptStatus');
+  ds.style.display = 'block'; ds.innerHTML = '<span class="spinner"></span>Loading roster, orders & yield from the Hike database…';
+  try {
+    const [combined, rosterRows] = await Promise.all([
+      runHike(deptCombinedQuery(), 'dept combined', 60000),
+      runHike(rosterQuery(), 'dept roster', 60000)
+    ]);
+    DEPT = {}; ROSTER = {};
+    combined.forEach(r => { DEPT[r.dept] = { orders_total: NUM(r.orders_total), orders_onsite: NUM(r.orders_onsite), orders_outside: NUM(r.orders_outside), people_total: NUM(r.people_total), people_onsite: NUM(r.people_onsite), people_outside: NUM(r.people_outside) }; });
+    rosterRows.forEach(r => { ROSTER[r.dept] = NUM(r.roster_people); });
+    DEPTS = Array.from(new Set([...Object.keys(DEPT), ...Object.keys(ROSTER)])).sort((a, b) => {
+      const rank = d => /^elig/i.test(d) ? 0 : /non-elig/i.test(d) ? 1 : /no department/i.test(d) ? 3 : 2;
+      const ra = rank(a), rb = rank(b); if (ra !== rb) return ra - rb; return (ROSTER[b] || 0) - (ROSTER[a] || 0);
+    });
+    if (!DEPTS.length) ds.textContent = 'No department data returned — ' + rawShapeHint(window.__lastRaw);
+    else { renderHero(); renderDeptSection(); ds.style.display = 'none'; }
+  } catch (e) { ds.textContent = 'Department section unavailable: ' + (e.message || String(e)); }
+
+  document.body.classList.remove('is-loading');
+  setStatus('', ''); document.getElementById('statusBanner').style.display = 'none';
+
+  // Funnel for current mode
+  loadFunnel(onsiteMode);
+}
+
+function init() {
+  const now = new Date();
+  document.getElementById('todayDate').textContent = now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const todayStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  document.getElementById('rangeLabel').textContent = 'All time → ' + todayStr;
+  document.getElementById('footerRange').textContent = 'All time → ' + todayStr + ' · current day in progress';
+  document.querySelectorAll('#onsiteSeg button').forEach(b => b.addEventListener('click', () => applyMode(b.dataset.mode)));
+  load();
+}
+
+if (window.cowork && window.cowork.callMcpTool) { init(); }
+else {
+  let tries = 0;
+  const iv = setInterval(() => { tries++; if (window.cowork && window.cowork.callMcpTool) { clearInterval(iv); init(); } else if (tries > 40) { clearInterval(iv); setStatus('error', 'Cowork data bridge unavailable in this view.'); document.body.classList.remove('is-loading'); } }, 100);
+}
+</script>
+</body>
+</html>
